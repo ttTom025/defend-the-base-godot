@@ -18,31 +18,13 @@ body {
   padding: 4px;
 }
 h1 { font-size: 1.05rem; text-align: center; margin: 2px 0; }
-#container {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  max-width: 480px;
-  margin: 0 auto;
-  width: 100%;
-}
+#container { flex: 1; display: flex; flex-direction: column; max-width: 480px; margin: 0 auto; width: 100%; }
 #gameWrap { flex: 1; position: relative; min-height: 0; }
 canvas#game {
-  background: #0a1628;
-  border: 2px solid #444;
-  border-radius: 4px;
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
+  background: #0a1628; border: 2px solid #444; border-radius: 4px;
+  display: block; width: 100%; height: 100%; touch-action: none;
 }
-#ui {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px 0;
-}
+#ui { flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
 .bar-container { background: #333; border-radius: 3px; height: 13px; overflow: hidden; position: relative; }
 .bar { height: 100%; transition: width 0.15s; }
 .bar-label { position: absolute; width: 100%; text-align: center; font-size: 9px; line-height: 13px; font-weight: bold; text-shadow: 1px 1px 1px #000; }
@@ -64,18 +46,25 @@ button {
 .plane-select { display: flex; gap: 4px; }
 .plane-btn { flex: 1; padding: 6px; font-size: 11px; background: #333; border: 2px solid #555; border-radius: 4px; color: white; }
 .plane-btn.active { background: #2196F3; border-color: #fff; }
+#overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: none;
+  flex-direction: column; align-items: center; justify-content: center; z-index: 10; text-align: center;
+}
+#overlay h2 { font-size: 2rem; margin-bottom: 12px; }
+#overlay p { margin: 6px 0; font-size: 1.1rem; }
+#overlay button { padding: 12px 28px; font-size: 16px; margin-top: 16px; background: #2196F3; border: none; border-radius: 6px; color: white; cursor: pointer; }
+.confetti { position: absolute; width: 8px; height: 8px; border-radius: 2px; animation: fall 2.5s linear forwards; }
+@keyframes fall { to { transform: translateY(110vh) rotate(360deg); opacity: 0; } }
 </style>
 </head>
 <body>
 <h1>Defend the Base</h1>
 <div id="container">
-  <div id="gameWrap">
-    <canvas id="game" width="480" height="480"></canvas>
-  </div>
+  <div id="gameWrap"><canvas id="game" width="480" height="480"></canvas></div>
   <div id="ui">
     <div class="bar-container"><div id="homeBar" class="bar" style="width:100%"></div><div class="bar-label">Home</div></div>
     <div class="bar-container"><div id="bossBar" class="bar" style="width:100%"></div><div class="bar-label">Boss</div></div>
-    <div id="info">Score: 0 | Charges: 4 | Turrets: 0/6</div>
+    <div id="info">Level 1 | Score: 0 | Charges: 4 | Turrets: 0/6</div>
     <div class="plane-select">
       <button class="plane-btn active" data-type="p26">P-26 Spread</button>
       <button class="plane-btn" data-type="f3f">F3F Focus</button>
@@ -92,11 +81,19 @@ button {
     </div>
   </div>
 </div>
+<div id="overlay">
+  <h2 id="ovTitle">Victory!</h2>
+  <p id="ovMsg"></p>
+  <button id="ovBtn">Continue</button>
+</div>
 <script>
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+let level = 1;
+const MAX_LEVEL = 5;
 let home = { x: 240, y: 420, hp: 180, max: 180, w: 120, h: 55 };
-let boss = { x: 240, y: -50, hp: 700, max: 700, w: 125, h: 50, vx: 1.0, entered: false, bombTimer: 1.3, shootTimer: 0.8 };
+let boss = { x: 240, y: -50, hp: 500, max: 500, w: 125, h: 50, vx: 0.9, entered: false, bombTimer: 1.4, shootTimer: 0.9, dodge: 0 };
 let planes = [], bullets = [], bombs = [], bossBullets = [], turrets = [];
 let planeCharges = 4, chargeTimer = 0, atomicCd = 0, score = 0, time = 0, running = true;
 let selectedPlane = 'p26';
@@ -108,9 +105,36 @@ const PLANE_TYPES = {
   f3f: { color: '#81C784', dmg: 9, fireRate: 0.52, spread: false, hp: 22 }
 };
 const TURRET_TYPES = {
-  '20mm': { name: '20mm Autocannon', color: '#FFD54F', dmg: 7, rate: 0.28, range: 380 },
-  '35mm': { name: '35mm AA Gun', color: '#FF7043', dmg: 16, rate: 0.75, range: 450 }
+  '20mm': { color: '#FFD54F', dmg: 7, rate: 0.28, range: 380 },
+  '35mm': { color: '#FF7043', dmg: 16, rate: 0.75, range: 450 }
 };
+
+function levelConfig(l) {
+  return {
+    bossHp: 420 + l * 90,
+    dodge: 0.15 + (l-1) * 0.18,
+    bombRate: Math.max(0.7, 1.5 - l * 0.12),
+    shootRate: Math.max(0.45, 0.95 - l * 0.08),
+    homeHp: 160 + l * 8
+  };
+}
+
+function startLevel() {
+  const cfg = levelConfig(level);
+  home.hp = home.max = cfg.homeHp;
+  boss.hp = boss.max = cfg.bossHp;
+  boss.y = -50;
+  boss.x = canvas.width / 2;
+  boss.entered = false;
+  boss.vx = (Math.random() > 0.5 ? 1 : -1) * (0.8 + level * 0.1);
+  boss.bombTimer = cfg.bombRate;
+  boss.shootTimer = cfg.shootRate;
+  boss.dodge = cfg.dodge;
+  planes = []; bullets = []; bombs = []; bossBullets = [];
+  planeCharges = 4; chargeTimer = 0; atomicCd = 0; time = 0;
+  running = true;
+  updateUI();
+}
 
 document.querySelectorAll('.plane-btn').forEach(btn => {
   btn.onclick = () => {
@@ -133,29 +157,17 @@ document.getElementById('clearPlace').onclick = () => {
 
 function getCanvasPos(e) {
   const r = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / r.width;
-  const scaleY = canvas.height / r.height;
-  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-  return {
-    x: (clientX - r.left) * scaleX,
-    y: (clientY - r.top) * scaleY
-  };
+  const scaleX = canvas.width / r.width, scaleY = canvas.height / r.height;
+  const cx = e.touches ? e.touches[0].clientX : e.clientX;
+  const cy = e.touches ? e.touches[0].clientY : e.clientY;
+  return { x: (cx - r.left) * scaleX, y: (cy - r.top) * scaleY };
 }
 canvas.addEventListener('pointerdown', e => {
   if (!placeMode || turrets.length >= MAX_TURRETS) return;
   const p = getCanvasPos(e);
-  if (p.y > canvas.height - 90 && p.y < canvas.height - 20) {
+  if (p.y > canvas.height - 95 && p.y < canvas.height - 18) {
     const t = TURRET_TYPES[placeMode];
-    turrets.push({
-      x: p.x, y: p.y,
-      type: placeMode,
-      color: t.color,
-      dmg: t.dmg,
-      rate: t.rate,
-      range: t.range,
-      cd: 0
-    });
+    turrets.push({ x: p.x, y: p.y, type: placeMode, color: t.color, dmg: t.dmg, rate: t.rate, range: t.range, cd: 0 });
     placeMode = null;
     document.querySelectorAll('.place-btn').forEach(b => b.classList.remove('active'));
     updateUI();
@@ -163,28 +175,22 @@ canvas.addEventListener('pointerdown', e => {
 });
 
 function callPlane() {
-  if (planeCharges <= 0) return;
+  if (planeCharges <= 0 || !running) return;
   planeCharges--;
   const type = PLANE_TYPES[selectedPlane];
   planes.push({
-    x: home.x + (Math.random()-0.5)*60,
-    y: home.y - 12,
-    vy: -2.2,
-    shootCd: type.fireRate * 0.5,
-    life: 16,
-    type: selectedPlane,
-    color: type.color,
-    hp: type.hp,
-    maxHp: type.hp
+    x: home.x + (Math.random()-0.5)*55, y: home.y - 10, vy: -2.1,
+    shootCd: type.fireRate * 0.45, life: 15, type: selectedPlane,
+    color: type.color, hp: type.hp, maxHp: type.hp
   });
-  score += 10;
+  score += 8;
 }
 function atomic() {
-  if (atomicCd > 0) return;
-  boss.hp -= 160;
-  score += 220;
-  atomicCd = 10;
-  if (boss.hp <= 0) end(true);
+  if (atomicCd > 0 || !running) return;
+  boss.hp -= 140 + level * 10;
+  score += 180;
+  atomicCd = 9;
+  if (boss.hp <= 0) winLevel();
 }
 document.getElementById('callBtn').onclick = callPlane;
 document.getElementById('atomicBtn').onclick = atomic;
@@ -193,215 +199,252 @@ document.getElementById('fsBtn').onclick = () => {
   else document.exitFullscreen();
 };
 
+function winLevel() {
+  running = false;
+  score += 300 + level * 50;
+  showOverlay(true);
+}
+function loseLevel() {
+  running = false;
+  showOverlay(false);
+}
+function showOverlay(won) {
+  overlay.style.display = 'flex';
+  document.getElementById('ovTitle').textContent = won ? 'Victory!' : 'Defeat';
+  document.getElementById('ovMsg').textContent = won
+    ? (level < MAX_LEVEL ? `Level ${level} cleared!` : 'All levels complete!')
+    : `Level ${level} failed. Home destroyed.`;
+  document.getElementById('ovBtn').textContent = won ? (level < MAX_LEVEL ? 'Next Level' : 'Play Again') : 'Retry';
+  if (won) spawnConfetti();
+}
+document.getElementById('ovBtn').onclick = () => {
+  overlay.style.display = 'none';
+  if (document.getElementById('ovTitle').textContent === 'Victory!') {
+    if (level < MAX_LEVEL) level++;
+    else { level = 1; score = 0; turrets = []; }
+  }
+  startLevel();
+};
+
+function spawnConfetti() {
+  for (let i = 0; i < 40; i++) {
+    const c = document.createElement('div');
+    c.className = 'confetti';
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.background = ['#FFD54F','#4FC3F7','#81C784','#FF7043','#E91E63'][i%5];
+    c.style.animationDelay = Math.random() * 0.6 + 's';
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 2600);
+  }
+}
+
 function update(dt) {
   if (!running) return;
   time += dt;
   chargeTimer += dt;
-  if (chargeTimer > 1.7 && planeCharges < 8) { planeCharges++; chargeTimer = 0; }
+  if (chargeTimer > 1.6 && planeCharges < 8) { planeCharges++; chargeTimer = 0; }
   if (atomicCd > 0) atomicCd -= dt;
 
   if (!boss.entered) {
-    boss.y += 48 * dt;
-    if (boss.y > 48) boss.entered = true;
+    boss.y += 45 * dt;
+    if (boss.y > 45) boss.entered = true;
   } else {
-    boss.x += boss.vx * 50 * dt;
-    if (boss.x < 70 || boss.x > canvas.width - 70) boss.vx *= -1;
-    boss.y = 42 + Math.sin(time * 1.0) * 14;
+    let dodgeX = 0;
+    if (boss.dodge > 0.2 && bullets.length) {
+      let closest = null, minD = 999;
+      for (const b of bullets) {
+        const d = Math.hypot(b.x - boss.x, b.y - boss.y);
+        if (d < minD && d < 180) { minD = d; closest = b; }
+      }
+      if (closest && Math.random() < boss.dodge) {
+        dodgeX = (boss.x - closest.x) > 0 ? 1.8 : -1.8;
+      }
+    }
+    boss.x += (boss.vx + dodgeX) * 48 * dt;
+    if (boss.x < 65 || boss.x > canvas.width - 65) boss.vx *= -1;
+    boss.y = 40 + Math.sin(time * 0.9) * 12;
     boss.bombTimer -= dt;
     if (boss.bombTimer <= 0) {
-      bombs.push({ x: boss.x + (Math.random()-0.5)*30, y: boss.y + 30, vy: 95 });
-      boss.bombTimer = 1.4 + Math.random()*0.6;
+      bombs.push({ x: boss.x + (Math.random()-0.5)*28, y: boss.y + 28, vy: 90 });
+      boss.bombTimer = Math.max(0.7, 1.5 - level * 0.12);
     }
     boss.shootTimer -= dt;
-    if (boss.shootTimer <= 0 && planes.length > 0) {
-      const target = planes[Math.floor(Math.random() * planes.length)];
-      const dx = target.x - boss.x;
-      const dy = target.y - boss.y;
-      const len = Math.hypot(dx, dy) || 1;
-      bossBullets.push({ x: boss.x, y: boss.y + 15, vx: (dx/len)*180, vy: (dy/len)*180, dmg: 6 });
-      boss.shootTimer = 0.7 + Math.random()*0.4;
+    if (boss.shootTimer <= 0 && planes.length) {
+      const t = planes[Math.floor(Math.random()*planes.length)];
+      const dx = t.x - boss.x, dy = t.y - boss.y, len = Math.hypot(dx,dy)||1;
+      bossBullets.push({ x: boss.x, y: boss.y+12, vx: (dx/len)*170, vy: (dy/len)*170, dmg: 5+level });
+      boss.shootTimer = Math.max(0.4, 0.95 - level*0.08);
     }
   }
 
   turrets.forEach(t => {
     t.cd -= dt;
     if (t.cd <= 0 && boss.entered) {
-      const dist = Math.hypot(boss.x - t.x, boss.y - t.y);
+      const dist = Math.hypot(boss.x-t.x, boss.y-t.y);
       if (dist < t.range) {
-        const dx = boss.x - t.x, dy = boss.y - t.y;
-        const len = Math.hypot(dx, dy) || 1;
-        bullets.push({ x: t.x, y: t.y - 6, vx: (dx/len)*260, vy: (dy/len)*260, dmg: t.dmg, color: t.color, from: 'turret' });
+        const dx = boss.x-t.x, dy = boss.y-t.y, len = Math.hypot(dx,dy)||1;
+        bullets.push({ x: t.x, y: t.y-5, vx: (dx/len)*250, vy: (dy/len)*250, dmg: t.dmg, color: t.color });
         t.cd = t.rate;
       }
     }
   });
 
-  for (let i = planes.length - 1; i >= 0; i--) {
-    let p = planes[i];
-    p.y += p.vy * 50 * dt;
+  for (let i = planes.length-1; i >= 0; i--) {
+    const p = planes[i];
+    p.y += p.vy * 48 * dt;
     p.life -= dt;
     p.shootCd -= dt;
     const type = PLANE_TYPES[p.type];
     if (p.shootCd <= 0 && boss.entered) {
       if (type.spread) {
-        for (let a = -1; a <= 1; a++) {
-          bullets.push({ x: p.x + a*5, y: p.y - 6, vx: a*35, vy: -230, dmg: type.dmg, color: type.color, from: 'plane' });
-        }
+        for (let a=-1; a<=1; a++) bullets.push({ x: p.x+a*5, y: p.y-5, vx: a*32, vy: -220, dmg: type.dmg, color: type.color });
       } else {
-        for (let a = -1; a <= 1; a++) {
-          bullets.push({ x: p.x + a*3, y: p.y - 6, vx: a*6, vy: -260, dmg: type.dmg, color: type.color, from: 'plane' });
-        }
+        for (let a=-1; a<=1; a++) bullets.push({ x: p.x+a*3, y: p.y-5, vx: a*5, vy: -250, dmg: type.dmg, color: type.color });
       }
       p.shootCd = type.fireRate;
     }
-    if (p.y < -20 || p.life <= 0 || p.hp <= 0) planes.splice(i, 1);
+    if (p.y < -15 || p.life <= 0 || p.hp <= 0) planes.splice(i,1);
   }
 
-  for (let i = bullets.length - 1; i >= 0; i--) {
-    let b = bullets[i];
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    if (Math.abs(b.x - boss.x) < boss.w/2 + 4 && Math.abs(b.y - boss.y) < boss.h/2 + 10) {
+  for (let i = bullets.length-1; i >= 0; i--) {
+    const b = bullets[i];
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (Math.abs(b.x-boss.x) < boss.w/2+3 && Math.abs(b.y-boss.y) < boss.h/2+8) {
       boss.hp -= b.dmg;
-      score += b.dmg * 0.8;
-      bullets.splice(i, 1);
-      if (boss.hp <= 0) { end(true); return; }
-    } else if (b.y < -10 || b.y > canvas.height + 10) bullets.splice(i, 1);
+      score += b.dmg * 0.7;
+      bullets.splice(i,1);
+      if (boss.hp <= 0) { winLevel(); return; }
+    } else if (b.y < -8 || b.y > canvas.height+8) bullets.splice(i,1);
   }
 
-  for (let i = bossBullets.length - 1; i >= 0; i--) {
-    let bb = bossBullets[i];
-    bb.x += bb.vx * dt;
-    bb.y += bb.vy * dt;
+  for (let i = bossBullets.length-1; i >= 0; i--) {
+    const bb = bossBullets[i];
+    bb.x += bb.vx * dt; bb.y += bb.vy * dt;
     let hit = false;
-    for (let j = planes.length - 1; j >= 0; j--) {
-      let p = planes[j];
-      if (Math.hypot(bb.x - p.x, bb.y - p.y) < 12) {
-        p.hp -= bb.dmg;
-        hit = true;
-        if (p.hp <= 0) planes.splice(j, 1);
+    for (let j = planes.length-1; j >= 0; j--) {
+      const p = planes[j];
+      if (Math.hypot(bb.x-p.x, bb.y-p.y) < 11) {
+        p.hp -= bb.dmg; hit = true;
+        if (p.hp <= 0) planes.splice(j,1);
         break;
       }
     }
-    if (hit || bb.y > canvas.height || bb.y < -20) bossBullets.splice(i, 1);
+    if (hit || bb.y > canvas.height || bb.y < -15) bossBullets.splice(i,1);
   }
 
-  for (let i = bombs.length - 1; i >= 0; i--) {
-    let b = bombs[i];
+  for (let i = bombs.length-1; i >= 0; i--) {
+    const b = bombs[i];
     b.y += b.vy * dt;
-    if (Math.abs(b.x - home.x) < home.w/2 + 10 && b.y > home.y - 22 && b.y < home.y + 12) {
-      home.hp -= 7;
-      bombs.splice(i, 1);
-      if (home.hp <= 0) { end(false); return; }
-    } else if (b.y > canvas.height - 10) bombs.splice(i, 1);
+    if (Math.abs(b.x-home.x) < home.w/2+8 && b.y > home.y-20 && b.y < home.y+10) {
+      home.hp -= 6 + level;
+      bombs.splice(i,1);
+      if (home.hp <= 0) { loseLevel(); return; }
+    } else if (b.y > canvas.height-8) bombs.splice(i,1);
   }
-  score += dt;
+  score += dt * 0.8;
   updateUI();
 }
 
 function draw() {
   const w = canvas.width, h = canvas.height;
   ctx.fillStyle = '#0a1628';
-  ctx.fillRect(0, 0, w, h);
+  ctx.fillRect(0,0,w,h);
   ctx.fillStyle = '#fff';
-  for (let i = 0; i < 30; i++) ctx.fillRect((i*43 + time*16)%w, (i*27 + time*10)%h, 1.3, 1.3);
+  for (let i=0;i<28;i++) ctx.fillRect((i*45+time*14)%w, (i*25+time*9)%h, 1.2, 1.2);
   ctx.fillStyle = '#2d5a27';
-  ctx.fillRect(0, h-45, w, 45);
+  ctx.fillRect(0, h-42, w, 42);
   ctx.fillStyle = '#8B4513';
-  ctx.fillRect(home.x-50, home.y-16, 100, 40);
+  ctx.fillRect(home.x-48, home.y-14, 96, 36);
   ctx.fillStyle = '#A52A2A';
   ctx.beginPath();
-  ctx.moveTo(home.x-58, home.y-16);
-  ctx.lineTo(home.x, home.y-42);
-  ctx.lineTo(home.x+58, home.y-16);
+  ctx.moveTo(home.x-55, home.y-14);
+  ctx.lineTo(home.x, home.y-38);
+  ctx.lineTo(home.x+55, home.y-14);
   ctx.fill();
   turrets.forEach(t => {
     ctx.fillStyle = t.color;
-    ctx.fillRect(t.x-9, t.y-5, 18, 10);
+    ctx.fillRect(t.x-8, t.y-4, 16, 9);
     ctx.fillStyle = '#ddd';
-    ctx.fillRect(t.x-2, t.y-14, 4, 10);
+    ctx.fillRect(t.x-1.5, t.y-12, 3, 9);
     ctx.fillStyle = '#000';
-    ctx.font = '8px Arial';
-    ctx.fillText(t.type === '20mm' ? '20' : '35', t.x-6, t.y+4);
+    ctx.font = '7px Arial';
+    ctx.fillText(t.type==='20mm'?'20':'35', t.x-5, t.y+3);
   });
   planes.forEach(p => {
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.moveTo(p.x, p.y-8);
-    ctx.lineTo(p.x-6, p.y+4);
-    ctx.lineTo(p.x+6, p.y+4);
+    ctx.moveTo(p.x, p.y-7);
+    ctx.lineTo(p.x-5, p.y+3);
+    ctx.lineTo(p.x+5, p.y+3);
     ctx.fill();
     ctx.fillStyle = '#333';
-    ctx.fillRect(p.x-8, p.y+6, 16, 2);
+    ctx.fillRect(p.x-7, p.y+5, 14, 2);
     ctx.fillStyle = '#4CAF50';
-    ctx.fillRect(p.x-8, p.y+6, 16*(p.hp/p.maxHp), 2);
+    ctx.fillRect(p.x-7, p.y+5, 14*(p.hp/p.maxHp), 2);
   });
-  if (boss.y > -25) {
-    ctx.fillStyle = '#333';
-    ctx.fillRect(boss.x-48, boss.y-14, 96, 28);
-    ctx.fillStyle = '#555';
+  if (boss.y > -20) {
+    ctx.fillStyle = '#2a2a2a';
+    ctx.fillRect(boss.x-46, boss.y-12, 92, 24);
+    ctx.fillStyle = '#4a4a4a';
     ctx.beginPath();
-    ctx.moveTo(boss.x-55, boss.y);
-    ctx.lineTo(boss.x, boss.y-22);
-    ctx.lineTo(boss.x+55, boss.y);
+    ctx.moveTo(boss.x-52, boss.y);
+    ctx.lineTo(boss.x, boss.y-20);
+    ctx.lineTo(boss.x+52, boss.y);
     ctx.fill();
   }
   bullets.forEach(b => {
     ctx.fillStyle = b.color;
-    ctx.fillRect(b.x-1.5, b.y-3, 3, 6);
+    ctx.fillRect(b.x-1.5, b.y-2.5, 3, 5);
   });
   ctx.fillStyle = '#FF5252';
   bossBullets.forEach(bb => {
     ctx.beginPath();
-    ctx.arc(bb.x, bb.y, 3.5, 0, Math.PI*2);
+    ctx.arc(bb.x, bb.y, 3.2, 0, Math.PI*2);
     ctx.fill();
   });
   bombs.forEach(b => {
     ctx.fillStyle = '#222';
     ctx.beginPath();
-    ctx.arc(b.x, b.y, 4.5, 0, Math.PI*2);
+    ctx.arc(b.x, b.y, 4, 0, Math.PI*2);
     ctx.fill();
     ctx.fillStyle = '#FFA500';
     ctx.beginPath();
-    ctx.arc(b.x, b.y-2, 2, 0, Math.PI*2);
+    ctx.arc(b.x, b.y-1.5, 1.8, 0, Math.PI*2);
     ctx.fill();
   });
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.font = '12px Arial';
+  ctx.fillText('Level ' + level, 8, 18);
 }
 
 function updateUI() {
-  document.getElementById('homeBar').style.width = (home.hp / home.max * 100) + '%';
-  document.getElementById('bossBar').style.width = (Math.max(0, boss.hp) / boss.max * 100) + '%';
-  document.getElementById('info').textContent = `Score: ${Math.floor(score)} | Time: ${Math.floor(time)}s | Charges: ${planeCharges} | Turrets: ${turrets.length}/${MAX_TURRETS}`;
+  document.getElementById('homeBar').style.width = (home.hp/home.max*100)+'%';
+  document.getElementById('bossBar').style.width = (Math.max(0,boss.hp)/boss.max*100)+'%';
+  document.getElementById('info').textContent = `Level ${level} | Score: ${Math.floor(score)} | Time: ${Math.floor(time)}s | Charges: ${planeCharges} | Turrets: ${turrets.length}/${MAX_TURRETS}`;
   const cb = document.getElementById('callBtn');
-  cb.disabled = planeCharges <= 0;
+  cb.disabled = planeCharges <= 0 || !running;
   cb.textContent = planeCharges > 0 ? `Send (${planeCharges})` : 'Recharging';
   const ab = document.getElementById('atomicBtn');
-  ab.disabled = atomicCd > 0;
+  ab.disabled = atomicCd > 0 || !running;
   ab.textContent = atomicCd > 0 ? `Atomic ${Math.ceil(atomicCd)}s` : 'Atomic';
-}
-
-function end(won) {
-  running = false;
-  document.getElementById('info').textContent = won ? `VICTORY! Score: ${Math.floor(score)}` : `DEFEAT. Score: ${Math.floor(score)}`;
-  document.getElementById('callBtn').disabled = true;
-  document.getElementById('atomicBtn').disabled = true;
 }
 
 function resize() {
   const wrap = document.getElementById('gameWrap');
   const rect = wrap.getBoundingClientRect();
   canvas.width = Math.max(300, Math.floor(rect.width));
-  canvas.height = Math.max(260, Math.floor(rect.height));
+  canvas.height = Math.max(250, Math.floor(rect.height));
   home.x = canvas.width / 2;
-  home.y = canvas.height - 65;
+  home.y = canvas.height - 60;
   if (!boss.entered) boss.x = canvas.width / 2;
 }
 window.addEventListener('resize', resize);
 resize();
+startLevel();
 
 let last = performance.now();
 function loop(now) {
-  let dt = Math.min((now - last)/1000, 0.035);
+  const dt = Math.min((now-last)/1000, 0.033);
   last = now;
   update(dt);
   draw();
