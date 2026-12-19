@@ -47,14 +47,14 @@ button {
 .plane-btn { flex: 1; padding: 6px; font-size: 11px; background: #333; border: 2px solid #555; border-radius: 4px; color: white; }
 .plane-btn.active { background: #2196F3; border-color: #fff; }
 #overlay {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: none;
+  position: fixed; inset: 0; background: rgba(0,0,0,0.88); display: none;
   flex-direction: column; align-items: center; justify-content: center; z-index: 10; text-align: center;
 }
-#overlay h2 { font-size: 2rem; margin-bottom: 12px; }
-#overlay p { margin: 6px 0; font-size: 1.1rem; }
-#overlay button { padding: 12px 28px; font-size: 16px; margin-top: 16px; background: #2196F3; border: none; border-radius: 6px; color: white; cursor: pointer; }
-.confetti { position: absolute; width: 8px; height: 8px; border-radius: 2px; animation: fall 2.5s linear forwards; }
-@keyframes fall { to { transform: translateY(110vh) rotate(360deg); opacity: 0; } }
+#overlay h2 { font-size: 2.1rem; margin-bottom: 10px; }
+#overlay p { margin: 5px 0; font-size: 1.05rem; }
+#overlay button { padding: 12px 26px; font-size: 16px; margin-top: 14px; background: #2196F3; border: none; border-radius: 6px; color: white; cursor: pointer; }
+.confetti { position: absolute; width: 7px; height: 7px; border-radius: 2px; animation: fall 2.4s linear forwards; pointer-events: none; }
+@keyframes fall { to { transform: translateY(110vh) rotate(400deg); opacity: 0; } }
 </style>
 </head>
 <body>
@@ -111,27 +111,40 @@ const TURRET_TYPES = {
 
 function levelConfig(l) {
   return {
-    bossHp: 420 + l * 90,
-    dodge: 0.15 + (l-1) * 0.18,
-    bombRate: Math.max(0.7, 1.5 - l * 0.12),
-    shootRate: Math.max(0.45, 0.95 - l * 0.08),
-    homeHp: 160 + l * 8
+    bossHp: 400 + l * 100,
+    dodge: Math.min(0.75, 0.12 + (l - 1) * 0.15),
+    bombInterval: Math.max(0.65, 1.6 - l * 0.14),
+    shootInterval: Math.max(0.4, 1.0 - l * 0.1),
+    homeHp: 150 + l * 10
   };
 }
 
+function fullReset() {
+  planes = [];
+  bullets = [];
+  bombs = [];
+  bossBullets = [];
+  turrets = [];
+  placeMode = null;
+  planeCharges = 4;
+  chargeTimer = 0;
+  atomicCd = 0;
+  time = 0;
+  document.querySelectorAll('.place-btn').forEach(b => b.classList.remove('active'));
+}
+
 function startLevel() {
+  fullReset();
   const cfg = levelConfig(level);
   home.hp = home.max = cfg.homeHp;
   boss.hp = boss.max = cfg.bossHp;
-  boss.y = -50;
+  boss.y = -60;
   boss.x = canvas.width / 2;
   boss.entered = false;
-  boss.vx = (Math.random() > 0.5 ? 1 : -1) * (0.8 + level * 0.1);
-  boss.bombTimer = cfg.bombRate;
-  boss.shootTimer = cfg.shootRate;
+  boss.vx = (Math.random() > 0.5 ? 1 : -1) * (0.75 + level * 0.08);
+  boss.bombTimer = cfg.bombInterval;
+  boss.shootTimer = cfg.shootInterval;
   boss.dodge = cfg.dodge;
-  planes = []; bullets = []; bombs = []; bossBullets = [];
-  planeCharges = 4; chargeTimer = 0; atomicCd = 0; time = 0;
   running = true;
   updateUI();
 }
@@ -163,9 +176,9 @@ function getCanvasPos(e) {
   return { x: (cx - r.left) * scaleX, y: (cy - r.top) * scaleY };
 }
 canvas.addEventListener('pointerdown', e => {
-  if (!placeMode || turrets.length >= MAX_TURRETS) return;
+  if (!placeMode || turrets.length >= MAX_TURRETS || !running) return;
   const p = getCanvasPos(e);
-  if (p.y > canvas.height - 95 && p.y < canvas.height - 18) {
+  if (p.y > canvas.height - 100 && p.y < canvas.height - 15) {
     const t = TURRET_TYPES[placeMode];
     turrets.push({ x: p.x, y: p.y, type: placeMode, color: t.color, dmg: t.dmg, rate: t.rate, range: t.range, cd: 0 });
     placeMode = null;
@@ -179,17 +192,17 @@ function callPlane() {
   planeCharges--;
   const type = PLANE_TYPES[selectedPlane];
   planes.push({
-    x: home.x + (Math.random()-0.5)*55, y: home.y - 10, vy: -2.1,
-    shootCd: type.fireRate * 0.45, life: 15, type: selectedPlane,
+    x: home.x + (Math.random()-0.5)*50, y: home.y - 8, vy: -2.0,
+    shootCd: type.fireRate * 0.4, life: 14, type: selectedPlane,
     color: type.color, hp: type.hp, maxHp: type.hp
   });
-  score += 8;
+  score += 5;
 }
 function atomic() {
   if (atomicCd > 0 || !running) return;
-  boss.hp -= 140 + level * 10;
-  score += 180;
-  atomicCd = 9;
+  boss.hp -= 130 + level * 8;
+  score += 150;
+  atomicCd = 8.5;
   if (boss.hp <= 0) winLevel();
 }
 document.getElementById('callBtn').onclick = callPlane;
@@ -201,7 +214,7 @@ document.getElementById('fsBtn').onclick = () => {
 
 function winLevel() {
   running = false;
-  score += 300 + level * 50;
+  score += 250 + level * 40;
   showOverlay(true);
 }
 function loseLevel() {
@@ -212,29 +225,29 @@ function showOverlay(won) {
   overlay.style.display = 'flex';
   document.getElementById('ovTitle').textContent = won ? 'Victory!' : 'Defeat';
   document.getElementById('ovMsg').textContent = won
-    ? (level < MAX_LEVEL ? `Level ${level} cleared!` : 'All levels complete!')
-    : `Level ${level} failed. Home destroyed.`;
-  document.getElementById('ovBtn').textContent = won ? (level < MAX_LEVEL ? 'Next Level' : 'Play Again') : 'Retry';
+    ? (level < MAX_LEVEL ? `Level ${level} cleared!` : 'All 5 levels complete!')
+    : `Level ${level} failed.`;
+  document.getElementById('ovBtn').textContent = won ? (level < MAX_LEVEL ? 'Next Level' : 'Play Again') : 'Retry Level';
   if (won) spawnConfetti();
 }
 document.getElementById('ovBtn').onclick = () => {
   overlay.style.display = 'none';
   if (document.getElementById('ovTitle').textContent === 'Victory!') {
     if (level < MAX_LEVEL) level++;
-    else { level = 1; score = 0; turrets = []; }
+    else { level = 1; score = 0; }
   }
   startLevel();
 };
 
 function spawnConfetti() {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 35; i++) {
     const c = document.createElement('div');
     c.className = 'confetti';
     c.style.left = Math.random() * 100 + 'vw';
     c.style.background = ['#FFD54F','#4FC3F7','#81C784','#FF7043','#E91E63'][i%5];
-    c.style.animationDelay = Math.random() * 0.6 + 's';
+    c.style.animationDelay = Math.random() * 0.5 + 's';
     document.body.appendChild(c);
-    setTimeout(() => c.remove(), 2600);
+    setTimeout(() => c.remove(), 2500);
   }
 }
 
@@ -242,184 +255,184 @@ function update(dt) {
   if (!running) return;
   time += dt;
   chargeTimer += dt;
-  if (chargeTimer > 1.6 && planeCharges < 8) { planeCharges++; chargeTimer = 0; }
+  if (chargeTimer > 1.5 && planeCharges < 8) { planeCharges++; chargeTimer = 0; }
   if (atomicCd > 0) atomicCd -= dt;
 
   if (!boss.entered) {
-    boss.y += 45 * dt;
-    if (boss.y > 45) boss.entered = true;
+    boss.y += 42 * dt;
+    if (boss.y > 42) boss.entered = true;
   } else {
     let dodgeX = 0;
-    if (boss.dodge > 0.2 && bullets.length) {
-      let closest = null, minD = 999;
+    if (boss.dodge > 0.1 && bullets.length > 0) {
+      let closest = null, minD = 9999;
       for (const b of bullets) {
         const d = Math.hypot(b.x - boss.x, b.y - boss.y);
-        if (d < minD && d < 180) { minD = d; closest = b; }
+        if (d < minD && d < 160) { minD = d; closest = b; }
       }
       if (closest && Math.random() < boss.dodge) {
-        dodgeX = (boss.x - closest.x) > 0 ? 1.8 : -1.8;
+        dodgeX = (boss.x > closest.x) ? 2.0 : -2.0;
       }
     }
-    boss.x += (boss.vx + dodgeX) * 48 * dt;
-    if (boss.x < 65 || boss.x > canvas.width - 65) boss.vx *= -1;
-    boss.y = 40 + Math.sin(time * 0.9) * 12;
+    boss.x += (boss.vx + dodgeX) * 45 * dt;
+    if (boss.x < 60 || boss.x > canvas.width - 60) boss.vx *= -1;
+    boss.y = 38 + Math.sin(time * 0.85) * 10;
     boss.bombTimer -= dt;
     if (boss.bombTimer <= 0) {
-      bombs.push({ x: boss.x + (Math.random()-0.5)*28, y: boss.y + 28, vy: 90 });
-      boss.bombTimer = Math.max(0.7, 1.5 - level * 0.12);
+      bombs.push({ x: boss.x + (Math.random()-0.5)*25, y: boss.y + 25, vy: 85 });
+      boss.bombTimer = Math.max(0.6, 1.6 - level * 0.14);
     }
     boss.shootTimer -= dt;
-    if (boss.shootTimer <= 0 && planes.length) {
-      const t = planes[Math.floor(Math.random()*planes.length)];
-      const dx = t.x - boss.x, dy = t.y - boss.y, len = Math.hypot(dx,dy)||1;
-      bossBullets.push({ x: boss.x, y: boss.y+12, vx: (dx/len)*170, vy: (dy/len)*170, dmg: 5+level });
-      boss.shootTimer = Math.max(0.4, 0.95 - level*0.08);
+    if (boss.shootTimer <= 0 && planes.length > 0) {
+      const t = planes[Math.floor(Math.random() * planes.length)];
+      const dx = t.x - boss.x, dy = t.y - boss.y, len = Math.hypot(dx, dy) || 1;
+      bossBullets.push({ x: boss.x, y: boss.y + 10, vx: (dx/len)*160, vy: (dy/len)*160, dmg: 4 + level });
+      boss.shootTimer = Math.max(0.35, 1.0 - level * 0.1);
     }
   }
 
   turrets.forEach(t => {
     t.cd -= dt;
     if (t.cd <= 0 && boss.entered) {
-      const dist = Math.hypot(boss.x-t.x, boss.y-t.y);
+      const dist = Math.hypot(boss.x - t.x, boss.y - t.y);
       if (dist < t.range) {
-        const dx = boss.x-t.x, dy = boss.y-t.y, len = Math.hypot(dx,dy)||1;
-        bullets.push({ x: t.x, y: t.y-5, vx: (dx/len)*250, vy: (dy/len)*250, dmg: t.dmg, color: t.color });
+        const dx = boss.x - t.x, dy = boss.y - t.y, len = Math.hypot(dx, dy) || 1;
+        bullets.push({ x: t.x, y: t.y - 4, vx: (dx/len)*240, vy: (dy/len)*240, dmg: t.dmg, color: t.color });
         t.cd = t.rate;
       }
     }
   });
 
-  for (let i = planes.length-1; i >= 0; i--) {
+  for (let i = planes.length - 1; i >= 0; i--) {
     const p = planes[i];
-    p.y += p.vy * 48 * dt;
+    p.y += p.vy * 46 * dt;
     p.life -= dt;
     p.shootCd -= dt;
     const type = PLANE_TYPES[p.type];
     if (p.shootCd <= 0 && boss.entered) {
       if (type.spread) {
-        for (let a=-1; a<=1; a++) bullets.push({ x: p.x+a*5, y: p.y-5, vx: a*32, vy: -220, dmg: type.dmg, color: type.color });
+        for (let a = -1; a <= 1; a++) bullets.push({ x: p.x + a*4, y: p.y - 4, vx: a*30, vy: -210, dmg: type.dmg, color: type.color });
       } else {
-        for (let a=-1; a<=1; a++) bullets.push({ x: p.x+a*3, y: p.y-5, vx: a*5, vy: -250, dmg: type.dmg, color: type.color });
+        for (let a = -1; a <= 1; a++) bullets.push({ x: p.x + a*2, y: p.y - 4, vx: a*4, vy: -240, dmg: type.dmg, color: type.color });
       }
       p.shootCd = type.fireRate;
     }
-    if (p.y < -15 || p.life <= 0 || p.hp <= 0) planes.splice(i,1);
+    if (p.y < -12 || p.life <= 0 || p.hp <= 0) planes.splice(i, 1);
   }
 
-  for (let i = bullets.length-1; i >= 0; i--) {
+  for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     b.x += b.vx * dt; b.y += b.vy * dt;
-    if (Math.abs(b.x-boss.x) < boss.w/2+3 && Math.abs(b.y-boss.y) < boss.h/2+8) {
+    if (Math.abs(b.x - boss.x) < boss.w/2 + 2 && Math.abs(b.y - boss.y) < boss.h/2 + 6) {
       boss.hp -= b.dmg;
-      score += b.dmg * 0.7;
-      bullets.splice(i,1);
+      score += Math.floor(b.dmg * 0.6);
+      bullets.splice(i, 1);
       if (boss.hp <= 0) { winLevel(); return; }
-    } else if (b.y < -8 || b.y > canvas.height+8) bullets.splice(i,1);
+    } else if (b.y < -6 || b.y > canvas.height + 6) bullets.splice(i, 1);
   }
 
-  for (let i = bossBullets.length-1; i >= 0; i--) {
+  for (let i = bossBullets.length - 1; i >= 0; i--) {
     const bb = bossBullets[i];
     bb.x += bb.vx * dt; bb.y += bb.vy * dt;
     let hit = false;
-    for (let j = planes.length-1; j >= 0; j--) {
+    for (let j = planes.length - 1; j >= 0; j--) {
       const p = planes[j];
-      if (Math.hypot(bb.x-p.x, bb.y-p.y) < 11) {
+      if (Math.hypot(bb.x - p.x, bb.y - p.y) < 10) {
         p.hp -= bb.dmg; hit = true;
-        if (p.hp <= 0) planes.splice(j,1);
+        if (p.hp <= 0) planes.splice(j, 1);
         break;
       }
     }
-    if (hit || bb.y > canvas.height || bb.y < -15) bossBullets.splice(i,1);
+    if (hit || bb.y > canvas.height || bb.y < -12) bossBullets.splice(i, 1);
   }
 
-  for (let i = bombs.length-1; i >= 0; i--) {
+  for (let i = bombs.length - 1; i >= 0; i--) {
     const b = bombs[i];
     b.y += b.vy * dt;
-    if (Math.abs(b.x-home.x) < home.w/2+8 && b.y > home.y-20 && b.y < home.y+10) {
-      home.hp -= 6 + level;
-      bombs.splice(i,1);
+    if (Math.abs(b.x - home.x) < home.w/2 + 6 && b.y > home.y - 18 && b.y < home.y + 8) {
+      home.hp -= 5 + level;
+      bombs.splice(i, 1);
       if (home.hp <= 0) { loseLevel(); return; }
-    } else if (b.y > canvas.height-8) bombs.splice(i,1);
+    } else if (b.y > canvas.height - 6) bombs.splice(i, 1);
   }
-  score += dt * 0.8;
+  score += dt * 0.5;
   updateUI();
 }
 
 function draw() {
   const w = canvas.width, h = canvas.height;
   ctx.fillStyle = '#0a1628';
-  ctx.fillRect(0,0,w,h);
+  ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#fff';
-  for (let i=0;i<28;i++) ctx.fillRect((i*45+time*14)%w, (i*25+time*9)%h, 1.2, 1.2);
+  for (let i = 0; i < 25; i++) ctx.fillRect((i * 47 + time * 12) % w, (i * 23 + time * 8) % h, 1.1, 1.1);
   ctx.fillStyle = '#2d5a27';
-  ctx.fillRect(0, h-42, w, 42);
+  ctx.fillRect(0, h - 40, w, 40);
   ctx.fillStyle = '#8B4513';
-  ctx.fillRect(home.x-48, home.y-14, 96, 36);
+  ctx.fillRect(home.x - 46, home.y - 12, 92, 34);
   ctx.fillStyle = '#A52A2A';
   ctx.beginPath();
-  ctx.moveTo(home.x-55, home.y-14);
-  ctx.lineTo(home.x, home.y-38);
-  ctx.lineTo(home.x+55, home.y-14);
+  ctx.moveTo(home.x - 52, home.y - 12);
+  ctx.lineTo(home.x, home.y - 35);
+  ctx.lineTo(home.x + 52, home.y - 12);
   ctx.fill();
   turrets.forEach(t => {
     ctx.fillStyle = t.color;
-    ctx.fillRect(t.x-8, t.y-4, 16, 9);
+    ctx.fillRect(t.x - 7, t.y - 3, 14, 8);
     ctx.fillStyle = '#ddd';
-    ctx.fillRect(t.x-1.5, t.y-12, 3, 9);
+    ctx.fillRect(t.x - 1, t.y - 11, 2, 8);
     ctx.fillStyle = '#000';
     ctx.font = '7px Arial';
-    ctx.fillText(t.type==='20mm'?'20':'35', t.x-5, t.y+3);
+    ctx.fillText(t.type === '20mm' ? '20' : '35', t.x - 4, t.y + 2);
   });
   planes.forEach(p => {
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.moveTo(p.x, p.y-7);
-    ctx.lineTo(p.x-5, p.y+3);
-    ctx.lineTo(p.x+5, p.y+3);
+    ctx.moveTo(p.x, p.y - 6);
+    ctx.lineTo(p.x - 4, p.y + 2);
+    ctx.lineTo(p.x + 4, p.y + 2);
     ctx.fill();
     ctx.fillStyle = '#333';
-    ctx.fillRect(p.x-7, p.y+5, 14, 2);
+    ctx.fillRect(p.x - 6, p.y + 4, 12, 2);
     ctx.fillStyle = '#4CAF50';
-    ctx.fillRect(p.x-7, p.y+5, 14*(p.hp/p.maxHp), 2);
+    ctx.fillRect(p.x - 6, p.y + 4, 12 * (p.hp / p.maxHp), 2);
   });
-  if (boss.y > -20) {
+  if (boss.y > -18) {
     ctx.fillStyle = '#2a2a2a';
-    ctx.fillRect(boss.x-46, boss.y-12, 92, 24);
+    ctx.fillRect(boss.x - 44, boss.y - 10, 88, 22);
     ctx.fillStyle = '#4a4a4a';
     ctx.beginPath();
-    ctx.moveTo(boss.x-52, boss.y);
-    ctx.lineTo(boss.x, boss.y-20);
-    ctx.lineTo(boss.x+52, boss.y);
+    ctx.moveTo(boss.x - 50, boss.y);
+    ctx.lineTo(boss.x, boss.y - 18);
+    ctx.lineTo(boss.x + 50, boss.y);
     ctx.fill();
   }
   bullets.forEach(b => {
     ctx.fillStyle = b.color;
-    ctx.fillRect(b.x-1.5, b.y-2.5, 3, 5);
+    ctx.fillRect(b.x - 1.2, b.y - 2, 2.4, 4);
   });
   ctx.fillStyle = '#FF5252';
   bossBullets.forEach(bb => {
     ctx.beginPath();
-    ctx.arc(bb.x, bb.y, 3.2, 0, Math.PI*2);
+    ctx.arc(bb.x, bb.y, 3, 0, Math.PI * 2);
     ctx.fill();
   });
   bombs.forEach(b => {
     ctx.fillStyle = '#222';
     ctx.beginPath();
-    ctx.arc(b.x, b.y, 4, 0, Math.PI*2);
+    ctx.arc(b.x, b.y, 3.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFA500';
     ctx.beginPath();
-    ctx.arc(b.x, b.y-1.5, 1.8, 0, Math.PI*2);
+    ctx.arc(b.x, b.y - 1.2, 1.6, 0, Math.PI * 2);
     ctx.fill();
   });
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  ctx.font = '12px Arial';
-  ctx.fillText('Level ' + level, 8, 18);
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.font = '11px Arial';
+  ctx.fillText('Level ' + level, 6, 16);
 }
 
 function updateUI() {
-  document.getElementById('homeBar').style.width = (home.hp/home.max*100)+'%';
-  document.getElementById('bossBar').style.width = (Math.max(0,boss.hp)/boss.max*100)+'%';
+  document.getElementById('homeBar').style.width = (home.hp / home.max * 100) + '%';
+  document.getElementById('bossBar').style.width = (Math.max(0, boss.hp) / boss.max * 100) + '%';
   document.getElementById('info').textContent = `Level ${level} | Score: ${Math.floor(score)} | Time: ${Math.floor(time)}s | Charges: ${planeCharges} | Turrets: ${turrets.length}/${MAX_TURRETS}`;
   const cb = document.getElementById('callBtn');
   cb.disabled = planeCharges <= 0 || !running;
@@ -432,10 +445,10 @@ function updateUI() {
 function resize() {
   const wrap = document.getElementById('gameWrap');
   const rect = wrap.getBoundingClientRect();
-  canvas.width = Math.max(300, Math.floor(rect.width));
-  canvas.height = Math.max(250, Math.floor(rect.height));
+  canvas.width = Math.max(280, Math.floor(rect.width));
+  canvas.height = Math.max(240, Math.floor(rect.height));
   home.x = canvas.width / 2;
-  home.y = canvas.height - 60;
+  home.y = canvas.height - 55;
   if (!boss.entered) boss.x = canvas.width / 2;
 }
 window.addEventListener('resize', resize);
@@ -444,7 +457,7 @@ startLevel();
 
 let last = performance.now();
 function loop(now) {
-  const dt = Math.min((now-last)/1000, 0.033);
+  const dt = Math.min((now - last) / 1000, 0.032);
   last = now;
   update(dt);
   draw();
